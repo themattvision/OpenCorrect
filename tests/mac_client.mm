@@ -45,6 +45,16 @@ int main(int argc, char **argv) {
         configure();
         assert(![prefs boolForKey:@"Personal"]);
         [NSApplication sharedApplication];
+        settings = [OCPreferences new];
+        OCBar *bar = [OCBar new];
+        assert(bar.choices.count == 3);
+        for (NSInteger i=0; i<3; ++i)
+            assert(!bar.choices[i].bordered && bar.choices[i].tag == i);
+        [bar present:YES];
+        [settings setBarVisible:NO];
+        assert(!bar.showing && ![prefs boolForKey:@"Bar"] && [prefs boolForKey:@"Enabled"]);
+        [settings setBarVisible:YES];
+        assert([prefs boolForKey:@"Bar"]);
         TextDocument *doc = [[TextDocument alloc] initWithFrame:NSMakeRect(0,0,500,180)];
         doc.automaticSpellingCorrectionEnabled = NO;
         doc.automaticTextReplacementEnabled = NO;
