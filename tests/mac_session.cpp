@@ -119,6 +119,14 @@ int main(int argc, char **argv)
     check(!s.active, "contextual URL protected");
     show(L"my Matteo");
     check(!s.active, "contextual name protected");
+    for (auto [input,expected] : std::initializer_list<std::pair<std::wstring,std::wstring>>{
+        {L"qui non ha lavoraot",L"lavorato "}, {L"sia andra",L"andrà "},
+        {L"ac perche",L"perché "}, {L"che prender eun",L"prendere un "},
+        {L"devo mandar ela",L"mandare la "},{L"rosso corca troia",L"porca troia "}}) {
+        show(input);
+        if (s.key(L' ').insert != expected) std::cerr << WideToUtf8(input) << " got " << WideToUtf8(s.key(L' ').insert) << "\n";
+        check(s.key(L' ').insert == expected,"chat regression");
+    }
     Writing::Options custom;
     check(Writing::Parse(L"un esempio => prova\n@org.example.app=off",L"org.example.app",custom), "profile");
     engine.SetWriting(custom);

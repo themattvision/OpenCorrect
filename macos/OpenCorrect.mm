@@ -141,7 +141,13 @@ static bool snapshot(id<IMKTextInput> client, std::wstring &text, NSUInteger &po
     std::wstring text;
     NSUInteger pos;
     if (!snapshot(client,text,pos)) { state = {}; return NO; }
-    if (generation != revision || !state.matches(text,pos)) state = {};
+    if (generation != revision || !state.matches(text,pos)) {
+        state = {};
+        // Some clients report the new selection only on the next key event.
+        // Recompute from the verified current text, never from a stale offer.
+        if (c == L' ' && !text.empty())
+            state.update(engine,profile,text,pos,[prefs boolForKey:@"Mobile"]);
+    }
     auto edit = state.key(c);
     if (c == 27 && edit.insert.empty()) {
         bool visible = !state.labels[1].empty() && [prefs boolForKey:@"Bar"];
