@@ -65,7 +65,9 @@ static bool allowed(id client) {
     if (!client || IsSecureEventInputEnabled() || ![prefs boolForKey:@"Enabled"]) return false;
     if (!writingEnabled(client)) return false;
     if ([client respondsToSelector:@selector(hasMarkedText)] && [client hasMarkedText]) return false;
-    return [(id<IMKTextInput>)client markedRange].length == 0;
+    NSRange mr = [(id<IMKTextInput>)client markedRange];
+    // IMK can return NSNotFound for both fields when there is no marked text.
+    return mr.location == NSNotFound || mr.length == 0;
 }
 
 // Never request a full document. Read at most 96 UTF-16 units before an

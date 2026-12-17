@@ -406,6 +406,37 @@ std::vector<std::wstring> SuggestionEngine::NextItalian(std::wstring_view before
     auto prior = pos == before.npos ? std::wstring_view{} : before.substr(0, pos);
     auto first = ToLower(std::wstring(prior.substr(FindWordStart(prior))));
     if (first == L"resto" && w == L"a") return {L"disposizione", L"casa", L"lavorare"};
+    // Two-word continuations are optional choices, never inserted on Space.
+    static const std::unordered_map<std::wstring, std::vector<std::wstring>> spoken = {
+        {L"ma che",{L"stai",L"figata",L"dici"}},
+        {L"che ansia",{L"mi",L"questa",L"per"}},
+        {L"che cringe",{L"questa",L"quel",L"quando"}},
+        {L"mi ha",{L"scritto",L"detto",L"ghostato"}},
+        {L"mi hai",{L"fatto",L"mandato",L"spoilerato"}},
+        {L"sono in",{L"ritardo",L"giro",L"live"}},
+        {L"ti giro",{L"il",L"la",L"tutto"}},
+        {L"ti mando",{L"un",L"il",L"la"}},
+        {L"manda il",{L"link",L"video",L"messaggio"}},
+        {L"hai visto",{L"il",L"che",L"come"}},
+        {L"ho appena",{L"finito",L"visto",L"postato"}},
+        {L"hai fatto",{L"bene",L"un",L"centro"}},
+        {L"ti va",{L"di",L"se",L"bene"}},
+        {L"ci si",{L"vede",L"sente",L"trova"}},
+        {L"ci becchiamo",{L"dopo",L"stasera",L"domani"}},
+        {L"ci sentiamo",{L"dopo",L"domani",L"stasera"}},
+        {L"mi raccomando",{L"non",L"fai",L"chiamami"}},
+        {L"un caro",{L"saluto",L"abbraccio",L"amico"}},
+        {L"tanti cari",{L"saluti",L"auguri",L"abbracci"}},
+        {L"ti faccio",{L"sapere",L"vedere",L"uno"}},
+        {L"faccio uno",{L"squillo",L"screenshot",L"spuntino"}},
+        {L"per cortesia",{L"mi",L"puoi",L"fammi"}},
+        {L"le auguro",{L"una",L"buona",L"un"}},
+        {L"le porgo",{L"i",L"cordiali",L"le"}},
+        {L"le confermo",{L"che",L"la",L"il"}},
+        {L"mi scusi",{L"per",L"se",L"ma"}},
+        {L"la ringrazio",{L"per",L"molto",L"di"}},
+    };
+    if (auto it = spoken.find(first + L" " + w); it != spoken.end()) return it->second;
     static const std::unordered_map<std::wstring, std::vector<std::wstring>> choices = {
         {L"buona",{L"giornata",L"serata",L"fortuna"}},
         {L"buon",{L"lavoro",L"viaggio",L"compleanno"}},

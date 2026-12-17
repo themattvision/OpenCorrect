@@ -23,7 +23,7 @@
 @end
 @implementation Probe
 - (NSRange)selectedRange { return _selection; }
-- (NSRange)markedRange { return NSMakeRange(_marked ? 0 : NSNotFound, _marked ? 1 : 0); }
+- (NSRange)markedRange { return _marked ? NSMakeRange(0,1) : NSMakeRange(NSNotFound,NSNotFound); }
 - (BOOL)hasMarkedText { return _marked; }
 - (NSAttributedString *)attributedSubstringFromRange:(NSRange)range {
     if (NSMaxRange(range) > _text.length) return nil;
@@ -57,6 +57,15 @@ int main(int argc, char **argv) {
         doc.selectedRange = NSMakeRange(5,0);
         assert(![native type:' ' client:doc]);
         puts("PASS: real NSTextView, completion, punctuation and mid-word guard");
+        for (NSString *sample in @[@"ciao come stai io stao bene brotehr tu", @"che cringe bro", @"mi ha ghostato", @"ti faccio uno squillo", @"un caro saluto", @"le confermo la prenotazione"]) {
+            doc.string = @"";
+            doc.selectedRange = NSMakeRange(0,0);
+            native = [OCEditor new];
+            for (auto c : units(sample)) assert([native type:c client:doc]);
+            NSString *expected = [sample hasPrefix:@"ciao come"] ? @"ciao come stai io sto bene brother tu" : sample;
+            if (![doc.string.lowercaseString isEqual:expected]) { NSLog(@"Mismatch %@ -> %@",sample,doc.string); return 5; }
+        }
+        puts("PASS: six full AppKit typing samples");
         Probe *p = [Probe new];
         p.text = @"👋 voglio ";
         p.selection = NSMakeRange(p.text.length, 0);

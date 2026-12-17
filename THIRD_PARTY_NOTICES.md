@@ -1,5 +1,13 @@
 # Third-party data
 
+The local Weero build adds weero_extra.txt, an intersection of the Italian
+FrequencyWords and napolux lists credited below. Counts are capped at five.
+The additional informal vocabulary in weero_words.txt and the remapped
+Italian context data are included under the same CC BY-SA 4.0 data terms.
+To regenerate the intersection, place the two original files at .inputs/freq
+and .inputs/forms and run python3 tools/expand_italian.py . --prepare.
+Source URLs and authors are listed below. The script checks both SHA-256 digests.
+
 ## Italian data for OpenCorrect 2.0 Preview
 
 The Italian context index (`it_IT_context.bin`) was generated from the

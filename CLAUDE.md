@@ -1,0 +1,7 @@
+# OpenCorrect sul Mac di Weero
+
+La versione attiva è la variante locale nel ramo weero del Mac mini, compilata sul Mac di Weero con Xcode 26.6. Il pacchetto ufficiale richiede macOS 27. I sorgenti sul Mac di Weero sono in ~/ProgettiApp/OpenCorrect. La versione precedente è in ~/File Temporanei Agenti AI/opencorrect-weero/Da conservare/OpenCorrect-originale.zip.
+
+Eseguire bash macos/build.sh sul Mac di Weero. Le forme supplementari sono l’intersezione delle forme napolux e delle frequenze italiane di FrequencyWords, con almeno cinque lettere e frequenza limitata a cinque. Le parole colloquiali sono in weero_words.txt. La generazione aggiorna gli identificativi delle previsioni e verifica che puntino alle parole originali. I dati originali restano immutati.
+
+Se i test passano ma non si vede alcun suggerimento, verificare la tastiera attiva e provare la digitazione tramite macOS. Su macOS 26.5 InputMethodKit restituisce NSNotFound anche come lunghezza quando non esiste testo in composizione. Il controllo della sola lunghezza disattivava ogni correzione. Il test mac_client riproduce il caso. Con la versione precedente in esecuzione il controllo isolato del pacchetto non basta a verificare la registrazione. Passare alla tastiera italiana, sostituire solo il pacchetto utente, riavviare OpenCorrect e riselezionarlo. Nessuna modifica alle impostazioni di memoria personale.
