@@ -179,6 +179,34 @@ void Refine(View text, bool full, Suggestions &s, const Options &options) {
         }
     }
     if (options.mode==Mode::Technical || options.mode==Mode::Off) return;
+    if (options.Enabled(L"spazi") && !options.Protected(s.word)) {
+        // A space one key early, as in "prender eun" or "mandar ela".
+        auto cut = tail.rfind(L' ');
+        if (cut != View::npos && cut > 0) {
+            auto prev = tail.rfind(L' ',cut-1);
+            auto start = prev==View::npos ? 0 : prev+1;
+            auto left = tail.substr(start,cut-start), right = tail.substr(cut+1);
+            if (left.size()>=4 && left.ends_with(L'r') && right.starts_with(L'e') &&
+                boundary(text,text.size()-tail.size()+start,full) &&
+                std::all_of(left.begin(),left.end(),letter) && !options.Protected(left)) {
+                constexpr View suffixes[] = {L"un",L"una",L"uno",L"la",L"il",L"le",L"lo",L"gli",L"dei",L"del",L"della"};
+                for (auto article:suffixes) if (right.substr(1)==article &&
+                    (left.ends_with(L"ar") || left.ends_with(L"er") || left.ends_with(L"ir"))) {
+                    offer(tail.size()-start,std::wstring(left)+L"e "+std::wstring(article),L"spazi",true);
+                    return;
+                }
+            }
+        }
+    }
+    if (options.Enabled(L"accenti") && s.word==L"andra" && eligible(L"andra") && !options.Protected(s.word)) {
+        offer(5,L"andrà",L"accenti",true);
+        return;
+    }
+    if (options.Enabled(L"refusi") && eligible(L"corca troia") &&
+        !options.Protected(L"corca") && !options.Protected(L"troia")) {
+        offer(11,L"porca troia",L"refusi",true);
+        return;
+    }
     for (auto &rule : rules) {
         if (!options.Enabled(rule.id) || !options.Enabled(rule.from)) continue;
         if (!eligible(rule.from)) continue;

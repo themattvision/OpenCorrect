@@ -3,6 +3,7 @@
 #include "../src/prediction/utf8.h"
 #include "../src/prediction/casing.h"
 #include <algorithm>
+#include "ChatTypos.h"
 
 namespace MacTyping
 {
@@ -40,6 +41,7 @@ namespace MacTyping
             offer = engine.Suggest(before, caret == before.size(), mobile);
             // The context window may start halfway through a long token.
             if (caret > before.size() && offer.wordStart == 0 && !offer.word.empty()) return;
+            ChatTypos::Refine(engine, before, offer);
             profile.Protect(offer);
             if (!offer.word.empty() && before.ends_with(offer.word)) {
                 if (!offer.middle.empty() || !offer.right.empty())

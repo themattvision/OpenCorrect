@@ -65,7 +65,9 @@ static bool allowed(id client) {
     if (!client || IsSecureEventInputEnabled() || ![prefs boolForKey:@"Enabled"]) return false;
     if (!writingEnabled(client)) return false;
     if ([client respondsToSelector:@selector(hasMarkedText)] && [client hasMarkedText]) return false;
-    return [(id<IMKTextInput>)client markedRange].length == 0;
+    NSRange mr = [(id<IMKTextInput>)client markedRange];
+    // IMK can return NSNotFound for both fields when there is no marked text.
+    return mr.location == NSNotFound || mr.length == 0;
 }
 
 // Never request a full document. Read at most 96 UTF-16 units before an
@@ -139,7 +141,13 @@ static bool snapshot(id<IMKTextInput> client, std::wstring &text, NSUInteger &po
     std::wstring text;
     NSUInteger pos;
     if (!snapshot(client,text,pos)) { state = {}; return NO; }
-    if (generation != revision || !state.matches(text,pos)) state = {};
+    if (generation != revision || !state.matches(text,pos)) {
+        state = {};
+        // Some clients report the new selection only on the next key event.
+        // Recompute from the verified current text, never from a stale offer.
+        if (c == L' ' && !text.empty())
+            state.update(engine,profile,text,pos,[prefs boolForKey:@"Mobile"]);
+    }
     auto edit = state.key(c);
     if (c == 27 && edit.insert.empty()) {
         bool visible = !state.labels[1].empty() && [prefs boolForKey:@"Bar"];
@@ -215,7 +223,16 @@ static NSPanel *localPanel(NSString *title) {
 @end
 
 @implementation OCPreferences
+- (void)setBarVisible:(BOOL)visible {
+    [prefs setBool:visible forKey:@"Bar"];
+    for (NSView *stack in _panel.contentView.subviews)
+        for (NSView *v in stack.subviews)
+            if ([v.identifier isEqual:@"Bar"] && [v isKindOfClass:NSButton.class])
+                ((NSButton *)v).state = visible ? NSControlStateValueOn : NSControlStateValueOff;
+    if (!visible) [NSNotificationCenter.defaultCenter postNotificationName:@"OCHideBar" object:nil];
+}
 - (void)toggle:(NSButton *)button {
+    if ([button.identifier isEqual:@"Bar"]) { [self setBarVisible:button.state == NSControlStateValueOn]; return; }
     [prefs setBool:button.state == NSControlStateValueOn forKey:button.identifier];
     configure();
 }
@@ -367,7 +384,10 @@ static NSPanel *localPanel(NSString *title) {
 static OCPreferences *settings;
 
 @interface OCBar : NSPanel
-@property(strong) NSSegmentedControl *choices;
+@property(copy) NSArray<NSButton *> *choices;
+@property BOOL showing;
+@property NSUInteger transition;
+- (void)present:(BOOL)visible;
 @end
 @implementation OCBar
 - (BOOL)canBecomeKey { return NO; }
@@ -391,16 +411,35 @@ static OCPreferences *settings;
         glass.layer.cornerRadius = 16;
         glass.layer.masksToBounds = YES;
         self.contentView = glass;
-        _choices = [[NSSegmentedControl alloc] initWithFrame:NSInsetRect(glass.bounds,6,6)];
-        _choices.segmentCount = 3;
-        _choices.trackingMode = NSSegmentSwitchTrackingSelectOne;
-        _choices.segmentStyle = NSSegmentStyleRounded;
-        _choices.controlSize = NSControlSizeLarge;
-        _choices.font = [NSFont systemFontOfSize:15 weight:NSFontWeightMedium];
-        _choices.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        [glass addSubview:_choices];
+        NSMutableArray *buttons = [NSMutableArray array];
+        for (NSInteger i=0; i<3; ++i) {
+            NSButton *button = [NSButton buttonWithTitle:@"" target:nil action:nil];
+            button.bordered = NO;
+            button.focusRingType = NSFocusRingTypeNone;
+            button.tag = i;
+            button.cell.lineBreakMode = NSLineBreakByTruncatingTail;
+            [glass addSubview:button];
+            [buttons addObject:button];
+        }
+        _choices = buttons;
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(hideBar:) name:@"OCHideBar" object:nil];
     }
     return self;
+}
+- (void)hideBar:(NSNotification *)note { [self present:NO]; }
+- (void)present:(BOOL)visible {
+    if (_showing == visible && (!visible || self.visible)) return;
+    _showing = visible;
+    NSUInteger token = ++_transition;
+    self.ignoresMouseEvents = !visible;
+    if (visible && !self.visible) { self.alphaValue = 0; [self orderFrontRegardless]; }
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+        context.duration = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 0 : 0.13;
+        context.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        self.animator.alphaValue = visible ? 1 : 0;
+    } completionHandler:^{
+        if (!visible && self.transition == token) [self orderOut:nil];
+    }];
 }
 @end
 
@@ -411,7 +450,7 @@ static OCPreferences *settings;
 
 @implementation OCController
 - (void)clearSession {
-    [_bar orderOut:nil];
+    [_bar present:NO];
     _editor = nil;
 }
 - (void)activateServer:(id)sender {
@@ -427,13 +466,19 @@ static OCPreferences *settings;
     _bar = nil;
     [super inputControllerWillClose];
 }
-- (void)hidePalettes { [_bar orderOut:nil]; }
+- (void)hidePalettes { [_bar present:NO]; }
 - (void)showPreferences:(id)sender {
     [self clearSession];
     [settings open];
 }
+- (void)toggleBar:(id)sender {
+    [settings setBarVisible:![prefs boolForKey:@"Bar"]];
+}
 - (NSMenu *)menu {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"OpenCorrect"];
+    NSMenuItem *barItem = [menu addItemWithTitle:@"Mostra suggerimenti mentre scrivo" action:@selector(toggleBar:) keyEquivalent:@""];
+    barItem.target = self;
+    barItem.state = [prefs boolForKey:@"Bar"] ? NSControlStateValueOn : NSControlStateValueOff;
     NSMenuItem *item = [menu addItemWithTitle:@"Impostazioni OpenCorrect…" action:@selector(showPreferences:) keyEquivalent:@""];
     item.target = self;
     return menu;
@@ -441,41 +486,44 @@ static OCPreferences *settings;
 - (void)refresh:(id<IMKTextInput>)client {
     if (!_editor || ![prefs boolForKey:@"Bar"] || !allowed(client) ||
         (_editor->state.labels[1].empty() && _editor->state.labels[2].empty())) {
-        [_bar orderOut:nil];
+        [_bar present:NO];
         return;
     }
     NSRect caret = NSZeroRect;
     [client attributesForCharacterIndex:_editor->cursor lineHeightRectangle:&caret];
-    if (caret.size.height <= 0) { [_bar orderOut:nil]; return; }
+    if (caret.size.height <= 0) { [_bar present:NO]; return; }
     NSScreen *screen = nil;
     for (NSScreen *s in NSScreen.screens)
         if (NSIntersectsRect(NSInsetRect(caret,-1,-1), s.frame)) { screen = s; break; }
-    if (!screen) { [_bar orderOut:nil]; return; }
+    if (!screen) { [_bar present:NO]; return; }
     if (!_bar) {
         _bar = [OCBar new];
-        _bar.choices.target = self;
-        _bar.choices.action = @selector(choose:);
+        for (NSButton *b in _bar.choices) { b.target = self; b.action = @selector(choose:); }
     }
     NSRect area = screen.visibleFrame;
-    CGFloat width = 24;
+    CGFloat width = 6;
     for (int i=0; i<3; ++i) {
         NSString *word = nativeString(_editor->state.labels[i]) ?: @"";
-        [_bar.choices setLabel:word forSegment:i];
-        [_bar.choices setEnabled:word.length > 0 forSegment:i];
-        CGFloat w = MIN(220,MAX(64,ceil([word sizeWithAttributes:@{NSFontAttributeName:_bar.choices.font}].width)+26));
-        [_bar.choices setWidth:w forSegment:i];
+        NSButton *b = _bar.choices[i];
+        BOOL active = i == 1 && _editor->state.active;
+        b.title = word;
+        b.enabled = word.length > 0;
+        b.font = [NSFont systemFontOfSize:15 weight:active ? NSFontWeightBold : NSFontWeightMedium];
+        b.contentTintColor = active ? NSColor.controlAccentColor : NSColor.labelColor;
+        CGFloat w = word.length ? MIN(220,MAX(64,ceil([word sizeWithAttributes:@{NSFontAttributeName:b.font}].width)+26)) : 0;
+        b.frame = NSMakeRect(width,0,w,44);
         width += w;
     }
-    _bar.choices.selectedSegment = _editor->state.active ? 1 : -1;
+    width += 6;
     CGFloat x = MAX(NSMinX(area), MIN(NSMaxX(area)-width,NSMinX(caret)-width/2));
     CGFloat y = NSMaxY(caret)+7;
     if (y+44>NSMaxY(area)) y = NSMinY(caret)-51;
     [_bar setFrame:NSMakeRect(x,MAX(NSMinY(area),y),width,44) display:YES];
-    [_bar orderFrontRegardless];
+    [_bar present:YES];
 }
-- (void)choose:(NSSegmentedControl *)sender {
+- (void)choose:(NSButton *)sender {
     @try {
-        if (!_editor || ![_editor choose:sender.selectedSegment client:self.client]) {
+        if (!_editor || ![_editor choose:sender.tag client:self.client]) {
             [self clearSession];
             return;
         }
@@ -524,7 +572,7 @@ int main(int argc, char **argv) {
         if (argc == 2 && !strcmp(argv[1],"--check")) {
             OCBar *bar = [OCBar new];
             auto words = engine.NextItalian(L"Abbiamo ");
-            if (bar.choices.segmentCount != 3 || words.empty() || words.front() != L"bisogno") return 2;
+            if (bar.choices.count != 3 || words.empty() || words.front() != L"bisogno") return 2;
             puts("PASS: IMKServer, AppKit suggestion panel and bundled Italian model");
             return 0;
         }

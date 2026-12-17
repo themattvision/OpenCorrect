@@ -18,6 +18,9 @@ int main(int argc, char **argv)
     SuggestionEngine engine;
     check(argc == 2 && engine.Load(Utf8ToWide(argv[1]), L"it_IT"), "dictionary");
     check(engine.NextItalian(L"Abbiamo ").at(0) == L"bisogno", "public model");
+    check(engine.NextItalian(L"Ci becchiamo ").at(0) == L"dopo", "chat context");
+    check(engine.NextItalian(L"Un caro ").at(0) == L"saluto", "greeting context");
+    check(engine.NextItalian(L"Le confermo ").at(0) == L"che", "formal context");
     TypingMemory::Profile memory;
     Session s;
     auto show = [&](std::wstring text, bool mobile = true) {
@@ -90,6 +93,40 @@ int main(int argc, char **argv)
     show(L"Qual'\u00e8");
     check(!s.active && s.labels[1] == L"Qual \u00e8", "phrase memory makes correction passive");
     memory = {};
+    show(L"ciao come stai io stao");
+    check(s.active && s.key(L' ').insert == L"sto ", "contextual Italian insertion");
+    auto typo = s.key(L' ');
+    show(L"io sto ");
+    s.applied(typo);
+    auto typoUndo = s.key(27);
+    check(typoUndo.insert == L"stao" && typoUndo.learn, "contextual typo undo");
+    memory.Add(typoUndo.learn);
+    memory.Add(typoUndo.learn);
+    show(L"io stao");
+    check(!s.active, "contextual typo memory");
+    memory = {};
+    show(L"my brotehr");
+    check(s.active && s.key(L' ').insert == L"brother ", "contextual English transposition");
+    show(L"my brothr");
+    check(s.active && s.key(L' ').insert == L"brother ", "contextual English omission");
+    show(L"ciao come stai io sto bene brotehr");
+    check(s.active && s.key(L' ').insert == L"brother ", "English typo in conversation");
+    show(L"brotehr");
+    check(s.active && s.key(L' ').insert == L"brother ", "English transposition alone");
+    show(L"io sto");
+    check(!s.active || s.key(L' ').insert == L" ", "known word protected");
+    show(L"my Example.brotehr");
+    check(!s.active, "contextual URL protected");
+    show(L"my Matteo");
+    check(!s.active, "contextual name protected");
+    for (auto [input,expected] : std::initializer_list<std::pair<std::wstring,std::wstring>>{
+        {L"qui non ha lavoraot",L"lavorato "}, {L"sia andra",L"andrà "},
+        {L"ac perche",L"perché "}, {L"che prender eun",L"prendere un "},
+        {L"devo mandar ela",L"mandare la "},{L"rosso corca troia",L"porca troia "}}) {
+        show(input);
+        if (s.key(L' ').insert != expected) std::cerr << WideToUtf8(input) << " got " << WideToUtf8(s.key(L' ').insert) << "\n";
+        check(s.key(L' ').insert == expected,"chat regression");
+    }
     Writing::Options custom;
     check(Writing::Parse(L"un esempio => prova\n@org.example.app=off",L"org.example.app",custom), "profile");
     engine.SetWriting(custom);
