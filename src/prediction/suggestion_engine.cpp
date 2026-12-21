@@ -372,9 +372,9 @@ int SuggestionEngine::FrequencyOf(const std::wstring &lowerWord) const
     return frequency;
 }
 
-std::optional<Autocorrector::Suggestion> SuggestionEngine::SuggestCorrection(const std::wstring &word) const
+std::optional<Autocorrector::Suggestion> SuggestionEngine::SuggestCorrection(const std::wstring &word, std::wstring_view previous) const
 {
-    auto correction = _autocorrector.Suggest(word);
+    auto correction = _autocorrector.Suggest(word, previous);
     // Learned words are correction targets too ("Predictiveinptu" ->
     // "PredictiveInput") - but a word the list has is never "corrected" to
     // one, the same as Autocorrector never touches a valid word.
@@ -509,6 +509,10 @@ std::vector<std::wstring> SuggestionEngine::NextItalian(std::wstring_view before
 bool SuggestionEngine::IsItalianForm(const std::wstring &lowerWord) const
 {
     if (!_knownWords || _contractions.Lookup(lowerWord)) return false;
+    // A list word that Autocorrector would correct ("tuto", "domai") is not a known form, so the correction reaches the user.
+    // Mid-sentence assumed here ("pero" -> "però"); the article check before a word is in SuggestCorrection.
+    // Only for rare entries (a suspect is 1000 times rarer than its fix), so phrase queries stay fast.
+    if ((_autocorrector.IsListedAccent(lowerWord) || (FrequencyOf(lowerWord) < 2000 && _predictor.GetDictionary().Contains(lowerWord))) && _autocorrector.Suggest(lowerWord, L"-")) return false;
     bool isKnownWord = _knownWords->CountOf(lowerWord) > 0;
     if (!isKnownWord && lowerWord.size() >= 5 && lowerWord.ends_with(L"o"))
     {
@@ -1098,6 +1102,17 @@ std::optional<std::wstring> SuggestionEngine::SuggestCapitalization(const std::w
     return capitalized;
 }
 
+// The word before the typed one, lowercase; empty when a sentence ends or the text starts.
+static std::wstring PreviousWordOf(std::wstring_view beforeWord)
+{
+    size_t end = beforeWord.size();
+    for (; end > 0 && beforeWord[end - 1] == L' '; --end) {}
+    size_t start = end;
+    for (; start > 0 && std::iswalpha(beforeWord[start - 1]); --start) {}
+    if (start == end) return {};
+    return ToLower(std::wstring(beforeWord.substr(start, end - start)));
+}
+
 Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool atDocumentStart, bool mobile) const
 {
     Suggestions result;
@@ -1371,7 +1386,8 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
         capitalized = Capitalize(lowerWord);
     }
 
-    auto wordCorrection = (contraction || capitalized || isExtraWord) ? std::nullopt : SuggestCorrection(word);
+    const std::wstring previousWord = PreviousWordOf(textBeforeCaret.substr(0, result.wordStart));
+    auto wordCorrection = (contraction || capitalized || isExtraWord) ? std::nullopt : SuggestCorrection(word, previousWord);
     // isDictionaryEntry guards this the same way Autocorrector::Suggest
     // already refuses to "correct" a word against its OWN dictionary -
     // but _nameCorrector only ever looks at the names dictionary, so a
@@ -1544,7 +1560,8 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
         ToLower(wordCorrection->text) == ToLower(nameCorrection->text);
     bool wordCandidateIsRare = wordCorrection.has_value() &&
         dictionary.FrequencyOf(ToLower(wordCorrection->text)) < kCommonWordFrequencyThreshold;
-    bool nameWins = nameCorrection.has_value() &&
+    // A certain fix ("e'" -> "è") keeps its casing: the name path would capitalize it.
+    bool nameWins = nameCorrection.has_value() && !(wordCorrection && wordCorrection->certain) &&
         (!wordCorrection.has_value() ||
          nameCorrection->confidence > wordCorrection->confidence ||
          (nameCorrection->confidence == wordCorrection->confidence && (sameTarget || wordCandidateIsRare)));
@@ -1656,7 +1673,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
             (completionFrequency < minFrequency ||
              (completionFrequency < kGuessMaxFrequency && lowerWord.size() <= kGuessMaxTypedLength &&
               static_cast<int64_t>(correctionFrequency) >= static_cast<int64_t>(completionFrequency) * kCorrectionOverGuessRatio));
-        if (!innerLetterWins && !sameLengthSlip && !guessOnly && (onlyAddsLetters || completionScore > correctionScore))
+        if (!wordCorrection->certain && !innerLetterWins && !sameLengthSlip && !guessOnly && (onlyAddsLetters || completionScore > correctionScore))
             wordCorrection.reset();
     }
     if (wordCorrection)

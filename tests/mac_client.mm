@@ -43,7 +43,7 @@ int main(int argc, char **argv) {
         NSString *suite = [@"OpenCorrect.tests." stringByAppendingString:NSUUID.UUID.UUIDString];
         prefs = [[NSUserDefaults alloc] initWithSuiteName:suite];
         configure();
-        assert(![prefs boolForKey:@"Personal"]);
+        assert([prefs boolForKey:@"Personal"]);
         [NSApplication sharedApplication];
         settings = [OCPreferences new];
         OCBar *bar = [OCBar new];
@@ -83,7 +83,7 @@ int main(int argc, char **argv) {
         for (auto c : std::wstring(L"anch ")) assert([editor type:c client:p]);
         assert([p.text isEqual:@"👋 voglio anche "]);
         assert([editor type:27 client:p] && [p.text isEqual:@"👋 voglio anch"]);
-        assert(![prefs objectForKey:@"Profile"]);
+        assert([prefs objectForKey:@"Profile"]); // Personal is on by default, so an Esc undo is kept.
         p.text = @"👋 Ho visto il i";
         p.selection = NSMakeRange(p.text.length,0);
         assert([editor type:'l' client:p] && [editor choose:1 client:p]);
@@ -111,7 +111,7 @@ int main(int argc, char **argv) {
         assert([editor type:' ' client:p]);
         p.reject = YES;
         [editor choose:0 client:p];
-        assert(![prefs objectForKey:@"Profile"] && [p.text isEqual:@"Buona "]);
+        assert([prefs objectForKey:@"Profile"] && [p.text isEqual:@"Buona "]); // one Esc is enough to remember the reversal
         p.reject = NO;
         for (int i=0; i<2; ++i) {
             p.text = @"Buona";

@@ -119,6 +119,38 @@ namespace
 
     constexpr float kFarAway = 1000.0f; // far past kMaxEditDistance - never picked
 
+    // A word the dictionary has is corrected only to a one-slip word at least
+    // this many times as common: "domai" (a real but rare word) -> "domani".
+    // Lower it and "lana", "dato" and other real words start to change.
+    constexpr float kSuspectFrequencyRatio = 1000.0f;
+    // Chat spellings (resources/dictionaries/weero_words.txt) that the base list also
+    // has and that sit one slip from a far commoner word: the user means them, never correct.
+    constexpr std::wstring_view kChatWords[] = { L"graziee", L"grazieee", L"okk" };
+    // The rest of an elided word must be a common word: "uao" is not "c'uao".
+    constexpr int kElisionMinFrequency = 1000;
+    // An apostrophe stands for an accent only when the accented word is common: "po'" is not "pò".
+    // Set above the 6614 of "pò", so "un po'" stays; every apostrophe word of the spec is far above it.
+    constexpr int kAccentMinFrequency = 10000;
+    // Words that come before a noun: "il pero" and "la sara" stay as typed.
+    constexpr std::wstring_view kDeterminers[] = { L"il", L"lo", L"la", L"i", L"gli", L"le", L"un", L"uno", L"una", L"del", L"dello", L"della", L"dei", L"degli", L"delle", L"nel", L"nello", L"nella", L"al", L"allo", L"alla", L"dal", L"dallo", L"dalla", L"sul", L"sullo", L"sulla", L"quel", L"quello", L"quella", L"questo", L"questa", L"mio", L"mia", L"tuo", L"tua", L"suo", L"sua", L"di", L"l'", L"un'" };
+
+    // Elided forms, longest prefix first: "laltro" -> "l'altro", "unamica" -> "un'amica".
+    constexpr std::wstring_view kElisionPrefixes[] = { L"dell", L"nell", L"quell", L"dall", L"sull", L"all", L"un", L"l", L"d", L"c" };
+
+    // The accented forms an apostrophe or a missing accent can stand for.
+    std::wstring_view AccentsOf(wchar_t vowel)
+    {
+        switch (vowel)
+        {
+        case L'a': return L"à";
+        case L'e': return L"èé";
+        case L'i': return L"ì";
+        case L'o': return L"ò";
+        case L'u': return L"ù";
+        default: return {};
+        }
+    }
+
     // The typed word, prepared for measuring many candidates against it:
     // what substituting any letter for each of its letters costs, by the
     // letter's bit (letter_mask.h), so the table below doesn't ask the
@@ -327,18 +359,148 @@ float Autocorrector::LowerBound(uint32_t letters, size_t length, uint32_t otherL
         otherLength > length ? otherLength - length : length - otherLength));
 }
 
-std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_view typed) const
+std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_view typed, std::wstring_view previous) const
 {
-    if (typed.size() < kMinCorrectableLength)
+    return SuggestImpl(typed, true, previous);
+}
+
+std::optional<Autocorrector::Suggestion> Autocorrector::AccentFor(std::wstring_view lower) const
+{
+    if (lower.size() < 2 || (lower.back() != L'\'' && lower.back() != L'’'))
         return std::nullopt;
+    const std::wstring_view accents = AccentsOf(lower[lower.size() - 2]);
+    const std::wstring stem(lower.substr(0, lower.size() - 2));
+    std::optional<Suggestion> best;
+    int bestFrequency = 0;
+    for (wchar_t accent : accents)
+    {
+        std::wstring candidate = stem + accent;
+        int64_t index = _dictionary.Find(candidate);
+        // Words in -tà (libertà, verità, città) are rare in the dictionary, but their accent is certain.
+        bool taWord = candidate.ends_with(L"tà");
+        if (index >= 0 && (taWord || _dictionary.FrequencyAt(static_cast<uint32_t>(index)) >= kAccentMinFrequency) &&
+            (!best || _dictionary.FrequencyAt(static_cast<uint32_t>(index)) > bestFrequency))
+        {
+            bestFrequency = _dictionary.FrequencyAt(static_cast<uint32_t>(index));
+            best = Suggestion{ candidate, 0.9f, 1, true };
+        }
+    }
+    return best;
+}
+
+std::optional<Autocorrector::Suggestion> Autocorrector::ListedAccentOf(std::wstring_view lower, std::wstring_view previous) const
+{
+    // Mid-sentence only: a previous word must exist.
+    if (previous.empty())
+        return std::nullopt;
+    // Written without their accent in most typing. A fixed list, not frequency:
+    // "xke" is a word and "xké" a common twin, and "graziee" must stay.
+    struct Accent { std::wstring_view typed, accented; };
+    static constexpr Accent kAccents[] = {
+        { L"puo", L"può" }, { L"gia", L"già" }, { L"piu", L"più" }, { L"cosi", L"così" },
+        { L"citta", L"città" }, { L"perche", L"perché" }, { L"poiche", L"poiché" },
+        { L"finche", L"finché" }, { L"benche", L"benché" }, { L"cioe", L"cioè" },
+        { L"universita", L"università" }, { L"verita", L"verità" }, { L"liberta", L"libertà" },
+        { L"caffe", L"caffè" }, { L"sara", L"sarà" }, { L"saro", L"sarò" }, { L"fara", L"farà" },
+        { L"dara", L"darà" }, { L"andro", L"andrò" }, { L"vorro", L"vorrò" }, { L"potra", L"potrà" },
+        { L"dovra", L"dovrà" }, { L"avra", L"avrà" }, { L"pero", L"però" },
+    };
+    for (const Accent &accent : kAccents)
+    {
+        if (lower != accent.typed)
+            continue;
+        // "il pero" is the pear and "la sara" is not a verb form: after a determiner these stay.
+        if (lower == L"pero" || lower == L"sara")
+        {
+            std::wstring before(previous);
+            for (auto &ch : before)
+                ch = static_cast<wchar_t>(Casing::Lower(ch));
+            for (std::wstring_view determiner : kDeterminers)
+                if (before == determiner)
+                    return std::nullopt;
+        }
+        return Suggestion{ std::wstring(accent.accented), 0.9f, 1, true };
+    }
+    return std::nullopt;
+}
+
+std::optional<Autocorrector::Suggestion> Autocorrector::ElisionOf(std::wstring_view lower) const
+{
+    // Longest first, so "dellaltro" takes "dell" and not "d".
+    const int64_t typedIndex = _dictionary.Find(lower);
+    const int typedFrequency = typedIndex >= 0 ? _dictionary.FrequencyAt(static_cast<uint32_t>(typedIndex)) : 0;
+    for (std::wstring_view prefix : kElisionPrefixes)
+    {
+        if (!lower.starts_with(prefix) || lower.size() < prefix.size() + kMinCorrectableLength)
+            continue;
+        const std::wstring_view rest = lower.substr(prefix.size());
+        if (rest.find_first_of(L"aeiou") != 0 || (prefix == L"un" && rest.back() != L'a'))
+            continue;
+        const std::wstring elided = std::wstring(prefix) + L'\'';
+        const int64_t restIndex = _dictionary.Find(rest);
+        if (restIndex >= 0)
+        {
+            // "lora" -> "l'ora", but a common word is never elided: "lana" stays.
+            const int restFrequency = _dictionary.FrequencyAt(static_cast<uint32_t>(restIndex));
+            if (restFrequency >= kElisionMinFrequency && typedFrequency * kSuspectFrequencyRatio < restFrequency)
+                return Suggestion{ elided + std::wstring(rest), 0.9f, 1, true };
+            return std::nullopt;
+        }
+        // A word that is not in the dictionary is corrected through its rest
+        // only one slip away, and "d" and "c" never ("domanni" is not "d'osanni").
+        if (typedIndex >= 0 || prefix == L"d" || prefix == L"c")
+            return std::nullopt;
+        if (auto inner = SuggestImpl(rest, false, {}); inner && inner->edits == 1)
+            return Suggestion{ elided + inner->text, inner->confidence, inner->edits, true };
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+std::optional<Autocorrector::Suggestion> Autocorrector::SuggestImpl(std::wstring_view typed, bool allowElision, std::wstring_view previous) const
+{
+    // Casing of the typed word goes to the suggestion: "Laltro" -> "L'altro".
+    auto done = [&](std::optional<Suggestion> found)
+    {
+        if (found && std::iswupper(typed[0]))
+            found->text[0] = static_cast<wchar_t>(std::towupper(found->text[0]));
+        return found;
+    };
+    // "e'" is "è", too short for the rule below.
+    if (typed.size() == 2 && (typed[1] == L'\'' || typed[1] == L'’') && (typed[0] == L'e' || typed[0] == L'E'))
+        return done(Suggestion{ typed[0] == L'E' ? L"È" : L"è", 0.9f, 1, true });
 
     std::wstring lower(typed);
     for (auto &ch : lower)
         ch = static_cast<wchar_t>(Casing::Lower(ch));
 
-    // Never "correct" a word that's already valid.
-    if (_dictionary.Contains(lower))
+    // Short words are skipped, except the listed three-letter accents ("puo", "gia").
+    if (typed.size() < kMinCorrectableLength && !(lower == typed && ListedAccentOf(lower, previous)))
         return std::nullopt;
+
+    if (auto accent = AccentFor(lower))
+        return done(accent);
+    if (lower == typed)
+    {
+        if (auto listed = ListedAccentOf(lower, previous))
+            return done(listed);
+    }
+
+    // A word the dictionary has is not corrected, except to a one-slip word
+    // that is far more common (see suspectFloor below): "domai" -> "domani".
+    if (std::find(std::begin(kChatWords), std::end(kChatWords), lower) != std::end(kChatWords))
+        return std::nullopt;
+    const bool suspect = _dictionary.Contains(lower);
+    if (allowElision)
+    {
+        if (auto elided = ElisionOf(lower))
+            return done(elided);
+    }
+
+    const int64_t typedIndex = suspect ? _dictionary.Find(lower) : -1;
+    const float suspectFloor = typedIndex >= 0
+        ? kSuspectFrequencyRatio * static_cast<float>((std::max)(1, _dictionary.FrequencyAt(static_cast<uint32_t>(typedIndex))))
+        : 0.0f;
 
     bool haveBest = false;
     uint32_t best = 0;
@@ -425,6 +587,8 @@ std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_vie
         // changes ("bewrtung" isn't "Bewegung").
         bool oneSlip = edits == 1 && distance <= kFirstInsertCost + 0.001f &&
             std::abs(distance - kSubstituteDefaultCost) > 0.001f;
+        if (suspect && (!oneSlip || _dictionary.FrequencyAt(index) < suspectFloor))
+            return;
         float score = candidateConfidence +
             (oneSlip ? kSlipFrequencyWeight : kFrequencyWeight) * std::log10(static_cast<float>((std::max)(1, _dictionary.FrequencyAt(index)))) -
             kExtraEditCost * static_cast<float>(edits - 1);

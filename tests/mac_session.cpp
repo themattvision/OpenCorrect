@@ -39,9 +39,8 @@ int main(int argc, char **argv)
     auto undo = s.key(27);
     check(undo.remove == 6 && undo.insert == L"anch" && undo.learn, "undo");
     memory.Add(undo.learn);
-    memory.Add(undo.learn);
     show(L"voglio anch");
-    check(!s.active && s.key(L' ').insert == L" ", "two rejections");
+    check(!s.active && s.key(L' ').insert == L" ", "one undo is enough");
     memory = {};
     show(L"voglio anch", false);
     check(!s.active, "completion disabled");

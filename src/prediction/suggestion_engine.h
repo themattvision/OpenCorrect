@@ -188,7 +188,7 @@ public:
 
 private:
     std::optional<std::wstring> SuggestCapitalization(const std::wstring &word) const;
-    std::optional<Autocorrector::Suggestion> SuggestCorrection(const std::wstring &word) const;
+    std::optional<Autocorrector::Suggestion> SuggestCorrection(const std::wstring &word, std::wstring_view previous = {}) const;
     std::vector<Candidate> SuggestCompletions(const std::wstring &word) const;
     void PreferShorterCompletion(std::vector<Candidate> &completions) const;
     int FrequencyOf(const std::wstring &lowerWord) const;

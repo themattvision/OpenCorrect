@@ -42,7 +42,8 @@ static bool writingEnabled(id client) {
 static void configure() {
     configuredApp = nil;
     ++generation;
-    [prefs registerDefaults:@{@"Enabled":@YES, @"Bar":@YES, @"Mobile":@YES, @"Personal":@NO}];
+    // Personal is on by default: an Esc undo is kept locally and encrypted, so the word is not corrected again.
+    [prefs registerDefaults:@{@"Enabled":@YES, @"Bar":@YES, @"Mobile":@YES, @"Personal":@YES}];
     profile = {};
     if (![prefs boolForKey:@"Personal"]) return;
     NSData *data = [prefs dataForKey:@"Profile"];

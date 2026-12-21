@@ -33,6 +33,8 @@ xcrun clang++ "${flags[@]}" tests/writing_tests.cpp "$out"/*.o -o "$out/writing"
 "$out/writing" "$res/dictionaries/"
 xcrun clang++ "${flags[@]}" -fobjc-arc tests/mac_client.mm "$out"/*.o "${frameworks[@]}" -o "$out/client"
 "$out/client" "$res/dictionaries/"
+xcrun clang++ "${flags[@]}" tests/typo_regression.cpp "$out"/*.o -o "$out/typo"
+"$out/typo" "$res/dictionaries/"
 bin="$app/Contents/MacOS/OpenCorrect"
 xcrun clang++ "${flags[@]}" -fobjc-arc macos/OpenCorrect.mm "$out"/*.o "${frameworks[@]}" -o "$bin"
 lipo "$bin" -verify_arch arm64

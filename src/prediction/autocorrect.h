@@ -21,12 +21,17 @@ public:
         // How many edits the typed word is from it (the cheapest way; of
         // equally cheap ways, the fewest): one slip, or more.
         int edits = 1;
+        // A fixed rule (accent, apostrophe, elision), not a guess: it beats a completion.
+        bool certain = false;
     };
 
     // dictionary must outlive this object.
     explicit Autocorrector(const Dictionary &dictionary);
 
-    std::optional<Suggestion> Suggest(std::wstring_view typed) const;
+    // previous: the word before it, lowercase, empty at a sentence start.
+    std::optional<Suggestion> Suggest(std::wstring_view typed, std::wstring_view previous = {}) const;
+    // Whether the word is on the list of words typed without their accent ("puo").
+    bool IsListedAccent(std::wstring_view lower) const { return ListedAccentOf(lower, L"-").has_value(); }
 
     // Ranking among candidates: confidence plus this times log10(frequency)
     // - see Suggest. Measured, not guessed: on German typos, 0 fixed 96.6%,
@@ -54,6 +59,16 @@ public:
     const Stats &LastStats() const { return _stats; }
 
 private:
+    // Suggest() without the elision step when allowElision is false: an
+    // elided word's rest is looked up once, never elided again.
+    std::optional<Suggestion> SuggestImpl(std::wstring_view typed, bool allowElision, std::wstring_view previous) const;
+    // "perche'" -> "perche" with an accent, "puo'" -> "pu" + "o" accented.
+    std::optional<Suggestion> AccentFor(std::wstring_view lower) const;
+    // Listed words written without their accent, mid-sentence: "puo" -> "può".
+    std::optional<Suggestion> ListedAccentOf(std::wstring_view lower, std::wstring_view previous) const;
+    // "laltro" -> "l'altro": a prefix, an apostrophe and a word.
+    std::optional<Suggestion> ElisionOf(std::wstring_view lower) const;
+
     // At least how far two words are from each other, from their letters
     // (as bits, letter_mask.h) and lengths alone - cheap, so that most of a
     // bucket never needs the real distance.

@@ -75,12 +75,12 @@ namespace TypingMemory
 
     void Profile::Protect(Suggestions &s) const
     {
-        if (s.phrase && !s.middleIsActive && Count(Key(Kind::Undo,s.word,s.middle)) >= 2)
+        if (s.phrase && !s.middleIsActive && Count(Key(Kind::Undo,s.word,s.middle)) >= 1)
         {
             s.middle.clear();
             s.why = L"previously reverted";
         }
-        if (s.middleIsActive && Count(Key(Kind::Undo, s.word, s.middle)) >= 2)
+        if (s.middleIsActive && Count(Key(Kind::Undo, s.word, s.middle)) >= 1)
         {
             s.middleIsActive = false;
             s.learnIfKept = false;
