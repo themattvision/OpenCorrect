@@ -57,6 +57,11 @@ static const Case corrections[] = {
     {L"bisongo", L"bisogno"},
     {L"ocme", L"come"},
     {L"vorrie", L"vorrei"},
+    {L"capacita", L"capacità"}, {L"qualita", L"qualità"}, {L"felicita", L"felicità"},
+    {L"possibilita", L"possibilità"}, {L"realta", L"realtà"},
+    {L"posibile", L"possibile"}, {L"atenzione", L"attenzione"}, {L"bela", L"bella"},
+    {L"ofrire", L"offrire"}, {L"pizeria", L"pizzeria"}, {L"ragaza", L"ragazza"},
+    {L"tuto", L"tutto"}, {L"caminare", L"camminare"}, {L"apuntamento", L"appuntamento"},
 };
 
 // Parole giuste: digitate cosi come sono, non devono cambiare.
@@ -67,6 +72,7 @@ static const wchar_t *untouched[] = {
     L"tutti", L"scuola", L"sole", L"libro", L"mare", L"Roma", L"Milano", L"perché", L"così", L"più",
     L"città", L"è", L"può", L"ancora", L"la", L"si", L"da", L"li", L"ne", L"te", L"se", L"l'altro",
     L"dell'amico", L"un'amica", L"lunedì", L"dono", L"sono", L"lavoro", L"lupo", L"lama", L"dormire",
+    L"pensiero", L"mistero", L"visita", L"capita", L"esita", L"sospira", L"respiro", L"fato", L"ano", L"pala",
 };
 
 static std::vector<std::wstring> Split(const std::wstring &s) {
@@ -152,6 +158,13 @@ static const Sentence contextual[] = {
     {L"i miei amcii", 2, L"amici"},
     // Limite noto: "fratelo" (doppia dimenticata) non arriva alla correzione, IsItalianForm lo legge come "frate"+"lo".
     {L"ho gia finito", 1, L"già"},
+    {L"ti dico che io daro", 4, L"darò"}, {L"ti dico che verra", 3, L"verrà"},
+    {L"ti dico che io verro", 4, L"verrò"}, {L"ti dico che lui stara", 4, L"starà"},
+    {L"ti dico che io sapro", 4, L"saprò"}, {L"ti dico che lui dira", 4, L"dirà"},
+    {L"ti dico che io avro", 4, L"avrò"}, {L"oggi lui chissa", 2, L"chissà"},
+    {L"la mia eta", 2, L"età"}, {L"non so se tornero domani", 3, L"tornerò"},
+    {L"quando portero il pane", 1, L"porterò"}, {L"ti dico che lui piacera", 4, L"piacerà"},
+    {L"ti dico che lui finira", 4, L"finirà"},
 };
 
 // The word at index n of a space-separated text, or empty.

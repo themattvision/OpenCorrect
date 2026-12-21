@@ -38,7 +38,11 @@ public:
         std::wstring_view before = {}, const std::function<bool(std::wstring_view)> &inModel = {},
         bool modelKnowsPair = false) const;
     // Whether the word is on the list of words typed without their accent ("puo").
-    bool IsListedAccent(std::wstring_view lower) const { return ListedAccentOf(lower, L"-").has_value(); }
+    // Also the generic accent words. Not the doubled letters: "fratelo" would then reach a wrong "fartelo".
+    bool IsListedAccent(std::wstring_view lower) const
+    {
+        return ListedAccentOf(lower, L"-").has_value() || GenericAccentOf(lower, L"-").has_value();
+    }
 
     // Ranking among candidates: confidence plus this times log10(frequency)
     // - see Suggest. Measured, not guessed: on German typos, 0 fixed 96.6%,
@@ -75,6 +79,10 @@ private:
     std::optional<Suggestion> AccentFor(std::wstring_view lower) const;
     // Listed words written without their accent, mid-sentence: "puo" -> "può".
     std::optional<Suggestion> ListedAccentOf(std::wstring_view lower, std::wstring_view previous) const;
+    // By ending, at any position: "capacita" -> "capacità", "tornero" -> "tornerò". The accented form must be common.
+    std::optional<Suggestion> GenericAccentOf(std::wstring_view lower, std::wstring_view previous) const;
+    // A letter forgotten in the doubled form: "fratelo" -> "fratello". The typed word must be rare or absent.
+    std::optional<Suggestion> DoubledLetterOf(std::wstring_view lower) const;
     // "laltro" -> "l'altro": a prefix, an apostrophe and a word.
     std::optional<Suggestion> ElisionOf(std::wstring_view lower) const;
 

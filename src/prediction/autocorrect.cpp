@@ -132,6 +132,12 @@ namespace
     // An apostrophe stands for an accent only when the accented word is common: "po'" is not "pò".
     // Set above the 6614 of "pò", so "un po'" stays; every apostrophe word of the spec is far above it.
     constexpr int kAccentMinFrequency = 10000;
+    // The accented twin of a generic accent rule (GenericAccentOf) must be at least this common.
+    constexpr int kGenericAccentMinFrequency = 500;
+    // DoubledLetterOf: the typed word is a word only above kDoubledMaxTypedFrequency ("ano", "fato", "mama" stay).
+    constexpr int kDoubledMaxTypedFrequency = 500;
+    constexpr int kDoubledMinFrequency = 1000;
+    constexpr int kDoubledRatio = 50;
     // Words that come before a noun: "il pero" and "la sara" stay as typed.
     constexpr std::wstring_view kDeterminers[] = { L"il", L"lo", L"la", L"i", L"gli", L"le", L"un", L"uno", L"una", L"del", L"dello", L"della", L"dei", L"degli", L"delle", L"nel", L"nello", L"nella", L"al", L"allo", L"alla", L"dal", L"dallo", L"dalla", L"sul", L"sullo", L"sulla", L"quel", L"quello", L"quella", L"questo", L"questa", L"mio", L"mia", L"tuo", L"tua", L"suo", L"sua", L"di", L"l'", L"un'" };
 
@@ -406,6 +412,10 @@ std::optional<Autocorrector::Suggestion> Autocorrector::ListedAccentOf(std::wstr
         { L"caffe", L"caffè" }, { L"sara", L"sarà" }, { L"saro", L"sarò" }, { L"fara", L"farà" },
         { L"dara", L"darà" }, { L"andro", L"andrò" }, { L"vorro", L"vorrò" }, { L"potra", L"potrà" },
         { L"dovra", L"dovrà" }, { L"avra", L"avrà" }, { L"pero", L"però" },
+        { L"chissa", L"chissà" }, { L"eta", L"età" }, { L"maesta", L"maestà" }, { L"daro", L"darò" },
+        { L"verra", L"verrà" }, { L"verro", L"verrò" }, { L"stara", L"starà" }, { L"staro", L"starò" },
+        { L"vedra", L"vedrà" }, { L"vedro", L"vedrò" }, { L"sapra", L"saprà" }, { L"sapro", L"saprò" },
+        { L"dira", L"dirà" }, { L"diro", L"dirò" }, { L"avro", L"avrò" },
     };
     for (const Accent &accent : kAccents)
     {
@@ -424,6 +434,70 @@ std::optional<Autocorrector::Suggestion> Autocorrector::ListedAccentOf(std::wstr
         return Suggestion{ std::wstring(accent.accented), 0.9f, 1, true };
     }
     return std::nullopt;
+}
+
+std::optional<Autocorrector::Suggestion> Autocorrector::GenericAccentOf(std::wstring_view lower, std::wstring_view previous) const
+{
+    // Only whole lowercase words of six letters or more. "-ità" (capacità) and the future in
+    // "-erò", "-arà", "-irò" (tornerò, darò) where the accented form is a common word.
+    if (lower.size() < 6)
+        return std::nullopt;
+    const bool future = lower.ends_with(L"ero") || lower.ends_with(L"iro") || lower.ends_with(L"era") || lower.ends_with(L"ira");
+    if (!future && !lower.ends_with(L"ita"))
+        return std::nullopt;
+    if (future)
+    {
+        // "il tornero" is not a verb form: after a determiner the word stays.
+        std::wstring before(previous);
+        for (auto &ch : before)
+            ch = static_cast<wchar_t>(Casing::Lower(ch));
+        for (std::wstring_view determiner : kDeterminers)
+            if (before == determiner)
+                return std::nullopt;
+    }
+    const std::wstring candidate = std::wstring(lower.substr(0, lower.size() - 1)) + (lower.ends_with(L"ero") || lower.ends_with(L"iro") ? L'ò' : L'à');
+    const int64_t index = _dictionary.Find(candidate);
+    if (index < 0)
+        return std::nullopt;
+    const int frequency = _dictionary.FrequencyAt(static_cast<uint32_t>(index));
+    if (frequency < kGenericAccentMinFrequency)
+        return std::nullopt;
+    // The typed word, when it is itself a dictionary word, must be rarer than its accented twin. Unaccented
+    // futures sit close to the twin ("tornero" 5411, "tornerò" 5952), so no multiplier: "tira" 9260 vs "tirò" 248 is blocked by the floor.
+    const int64_t typedIndex = future ? _dictionary.Find(lower) : -1;
+    if (typedIndex >= 0 && _dictionary.FrequencyAt(static_cast<uint32_t>(typedIndex)) >= frequency)
+        return std::nullopt;
+    return Suggestion{ candidate, 0.9f, 1, true };
+}
+
+std::optional<Autocorrector::Suggestion> Autocorrector::DoubledLetterOf(std::wstring_view lower) const
+{
+    if (lower.size() < 4)
+        return std::nullopt;
+    const int64_t typedIndex = _dictionary.Find(lower);
+    const int typedFrequency = typedIndex >= 0 ? _dictionary.FrequencyAt(static_cast<uint32_t>(typedIndex)) : 0;
+    if (typedFrequency >= kDoubledMaxTypedFrequency)
+        return std::nullopt;
+    std::optional<Suggestion> best;
+    int bestFrequency = 0;
+    for (size_t i = 0; i < lower.size(); ++i)
+    {
+        // The letter at i written twice: "fratelo" -> "fratello", "dificile" -> "difficile".
+        std::wstring candidate(lower.substr(0, i + 1));
+        candidate += lower.substr(i);
+        const int64_t index = _dictionary.Find(candidate);
+        if (index < 0)
+            continue;
+        const int frequency = _dictionary.FrequencyAt(static_cast<uint32_t>(index));
+        if (frequency < kDoubledMinFrequency || frequency < kDoubledRatio * (std::max)(1, typedFrequency))
+            continue;
+        if (!best || frequency > bestFrequency)
+        {
+            bestFrequency = frequency;
+            best = Suggestion{ candidate, 0.9f, 1, true };
+        }
+    }
+    return best;
 }
 
 std::optional<Autocorrector::Suggestion> Autocorrector::ElisionOf(std::wstring_view lower) const
@@ -487,7 +561,11 @@ std::optional<Autocorrector::Suggestion> Autocorrector::SuggestImpl(std::wstring
     {
         if (auto listed = ListedAccentOf(lower, previous))
             return done(listed);
+        if (auto generic = GenericAccentOf(lower, previous))
+            return done(generic);
     }
+    if (auto doubled = DoubledLetterOf(lower))
+        return done(doubled);
 
     // A word the dictionary has is not corrected, except to a one-slip word
     // that is far more common (see suspectFloor below): "domai" -> "domani".
