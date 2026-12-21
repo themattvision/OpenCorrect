@@ -12,6 +12,8 @@ struct Case { const wchar_t *typed, *expected; };
 static const Case corrections[] = {
     {L"laltro", L"l'altro"},
     {L"laltor", L"l'altro"},
+    {L"lultimo", L"l'ultimo"},
+    {L"lalbero", L"l'albero"},
     {L"lanno", L"l'anno"},
     {L"lamico", L"l'amico"},
     {L"lamica", L"l'amica"},
