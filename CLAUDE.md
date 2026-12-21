@@ -8,6 +8,8 @@ Se i test passano ma non si vede alcun suggerimento, verificare la tastiera atti
 
 Annullare con Esc una correzione automatica basta a fermarla: la stessa parola riscritta non viene più corretta né suggerita, e il ricordo resta nel profilo locale cifrato.
 
+Backspace subito dopo una correzione automatica riporta la parola digitata, senza lo spazio, come Esc: la regola sta in Session.h (backUndo) e nel tasto 127 di OpenCorrect.mm. I completamenti restano esclusi, quindi lì Backspace è normale, e l'annullamento con Backspace conta come Esc per la memoria personale.
+
 Personal è acceso di default in questo fork, come il resto del profilo: la memoria resta sul Mac e cifrata.
 
 Punteggio di contesto: src/prediction/context_score.cpp somma un bonus (da meno 0,1 a più 0,4) al punteggio dei candidati in Autocorrector::Suggest e nel confronto tra correzione e completamento di SuggestionEngine::Suggest, usando le due parole precedenti: dopo un ausiliare vince il participio ("hai spaccarto" diventa "spaccato"), dopo "devo", "di", "a" l'infinito, dopo "sto" il gerundio, articolo e nome concordano ("un progetto nuvo" diventa "nuovo"). MaxContextBonus allenta il pruning solo se il contesto è applicabile. Tempo misurato circa 0,34 ms per tasto.

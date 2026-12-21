@@ -140,6 +140,24 @@ int main(int argc, char **argv)
     check(!s.active && !s.key(L',').learn, "structured input");
     show(L"Oggi \u00e8 una splendida giorn");
     check(s.labels[1] == L"giornata", "phrase");
+    // Backspace right after a correction restores the typed word; completions keep plain Backspace.
+    show(L"ac perche");
+    auto fix = s.key(L' ');
+    check(fix.insert == L"perché ", "backspace correction");
+    show(L"ac perché ");
+    s.applied(fix);
+    auto restore = s.key(127);
+    check(restore.remove == fix.insert.size() && restore.insert == L"perche" && restore.reverted && restore.learn,
+          "backspace restores typed word");
+    show(L"ac perché x");
+    check(s.key(127).insert.empty(), "backspace after typing again is plain");
+    show(L"voglio anch");
+    auto done = s.key(L' ');
+    show(L"voglio anche ");
+    s.applied(done);
+    check(s.key(127).remove == 0 && s.key(127).insert.empty(), "backspace after completion is plain");
+    show(L"ciao");
+    check(s.key(127).remove == 0 && s.key(127).insert.empty(), "backspace without correction is plain");
     s = {};
     check(!s.matches(L"", 0) && s.pick(1).insert.empty() && s.key(27).insert.empty(), "focus loss");
     std::cout << passed << " macOS session checks passed\n";

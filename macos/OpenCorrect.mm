@@ -150,13 +150,13 @@ static bool snapshot(id<IMKTextInput> client, std::wstring &text, NSUInteger &po
             state.update(engine,profile,text,pos,[prefs boolForKey:@"Mobile"]);
     }
     auto edit = state.key(c);
-    if (c == 27 && edit.insert.empty()) {
-        bool visible = !state.labels[1].empty() && [prefs boolForKey:@"Bar"];
+    if ((c == 27 || c == 127) && edit.insert.empty()) {
+        bool visible = c == 27 && !state.labels[1].empty() && [prefs boolForKey:@"Bar"];
         state = {};
         return visible;
     }
     BOOL handled = [self apply:edit client:client text:text position:pos];
-    if (c == 27) state = {};
+    if (c == 27 || c == 127) state = {};
     return handled;
 }
 - (BOOL)choose:(NSUInteger)i client:(id)client {
@@ -544,7 +544,7 @@ static OCPreferences *settings;
             return NO;
         }
         unichar c = [event.characters characterAtIndex:0];
-        if (c != 27 && (c < 32 || c == 127 || (c >= 0xD800 && c <= 0xF8FF))) {
+        if (c != 27 && c != 127 && (c < 32 || (c >= 0xD800 && c <= 0xF8FF))) {
             [self clearSession];
             return NO;
         }

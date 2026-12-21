@@ -89,6 +89,34 @@ int main(int argc, char **argv) {
         assert([editor type:'l' client:p] && [editor choose:1 client:p]);
         assert([p.text isEqual:@"👋 Ho visto il "]);
         assert([editor type:27 client:p] && [p.text isEqual:@"👋 Ho visto il il"]);
+        // Backspace right after a correction restores the typed word without the space, like Esc.
+        Probe *b = [Probe new];
+        b.text = @"";
+        b.selection = NSMakeRange(0,0);
+        OCEditor *backspace = [OCEditor new];
+        for (auto c : std::wstring(L"Ciao come stai io stao")) assert([backspace type:c client:b]);
+        assert([backspace type:' ' client:b] && [b.text isEqual:@"Ciao come stai io sto "]);
+        assert([backspace type:127 client:b] && [b.text isEqual:@"Ciao come stai io stao"]);
+        assert(![backspace type:127 client:b]); // a second Backspace is an ordinary deletion
+        Probe *d = [Probe new];
+        d.text = @"";
+        d.selection = NSMakeRange(0,0);
+        OCEditor *typed = [OCEditor new];
+        for (auto c : std::wstring(L"Ciao come stai io stao")) assert([typed type:c client:d]);
+        assert([typed type:' ' client:d] && [typed type:'x' client:d]);
+        assert(![typed type:127 client:d]); // typing again ends the Backspace undo
+        profile = {}; // the Esc above remembered the anch reversal, so the completion starts from a clean profile
+
+        Probe *k = [Probe new];
+        k.text = @"👋 voglio ";
+        k.selection = NSMakeRange(k.text.length, 0);
+        OCEditor *completion = [OCEditor new];
+        for (auto c : std::wstring(L"anch ")) assert([completion type:c client:k]);
+        assert([k.text isEqual:@"👋 voglio anche "] && ![completion type:127 client:k]);
+        Probe *n = [Probe new];
+        n.text = @"Buona";
+        n.selection = NSMakeRange(5,0);
+        assert(![[OCEditor new] type:127 client:n]);
         p.text = @"Ho un amic";
         p.selection = NSMakeRange(p.text.length,0);
         assert([editor type:'a' client:p]);
