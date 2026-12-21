@@ -4,6 +4,7 @@
 #include "keyboard_layout.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string_view>
 
@@ -29,7 +30,13 @@ public:
     explicit Autocorrector(const Dictionary &dictionary);
 
     // previous: the word before it, lowercase, empty at a sentence start.
-    std::optional<Suggestion> Suggest(std::wstring_view typed, std::wstring_view previous = {}) const;
+    // before: the word before that (context_score.h); inModel asks the
+    // Italian context model whether a candidate follows before previous.
+    // modelKnowsPair: the context model has words after before previous (lets the
+    // pruning allow for the model's bonus, see MaxContextBonus).
+    std::optional<Suggestion> Suggest(std::wstring_view typed, std::wstring_view previous = {},
+        std::wstring_view before = {}, const std::function<bool(std::wstring_view)> &inModel = {},
+        bool modelKnowsPair = false) const;
     // Whether the word is on the list of words typed without their accent ("puo").
     bool IsListedAccent(std::wstring_view lower) const { return ListedAccentOf(lower, L"-").has_value(); }
 
@@ -61,7 +68,9 @@ public:
 private:
     // Suggest() without the elision step when allowElision is false: an
     // elided word's rest is looked up once, never elided again.
-    std::optional<Suggestion> SuggestImpl(std::wstring_view typed, bool allowElision, std::wstring_view previous) const;
+    std::optional<Suggestion> SuggestImpl(std::wstring_view typed, bool allowElision, std::wstring_view previous,
+        std::wstring_view before = {}, const std::function<bool(std::wstring_view)> &inModel = {},
+        bool modelKnowsPair = false) const;
     // "perche'" -> "perche" with an accent, "puo'" -> "pu" + "o" accented.
     std::optional<Suggestion> AccentFor(std::wstring_view lower) const;
     // Listed words written without their accent, mid-sentence: "puo" -> "può".

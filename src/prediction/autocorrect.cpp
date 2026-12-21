@@ -1,5 +1,6 @@
 #include "casing.h"
 #include "autocorrect.h"
+#include "context_score.h"
 #include "letter_mask.h"
 
 #include <algorithm>
@@ -359,9 +360,10 @@ float Autocorrector::LowerBound(uint32_t letters, size_t length, uint32_t otherL
         otherLength > length ? otherLength - length : length - otherLength));
 }
 
-std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_view typed, std::wstring_view previous) const
+std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_view typed, std::wstring_view previous,
+    std::wstring_view before, const std::function<bool(std::wstring_view)> &inModel, bool modelKnowsPair) const
 {
-    return SuggestImpl(typed, true, previous);
+    return SuggestImpl(typed, true, previous, before, inModel, modelKnowsPair);
 }
 
 std::optional<Autocorrector::Suggestion> Autocorrector::AccentFor(std::wstring_view lower) const
@@ -457,7 +459,8 @@ std::optional<Autocorrector::Suggestion> Autocorrector::ElisionOf(std::wstring_v
     return std::nullopt;
 }
 
-std::optional<Autocorrector::Suggestion> Autocorrector::SuggestImpl(std::wstring_view typed, bool allowElision, std::wstring_view previous) const
+std::optional<Autocorrector::Suggestion> Autocorrector::SuggestImpl(std::wstring_view typed, bool allowElision, std::wstring_view previous,
+    std::wstring_view before, const std::function<bool(std::wstring_view)> &inModel, bool modelKnowsPair) const
 {
     // Casing of the typed word goes to the suggestion: "Laltro" -> "L'altro".
     auto done = [&](std::optional<Suggestion> found)
@@ -506,6 +509,8 @@ std::optional<Autocorrector::Suggestion> Autocorrector::SuggestImpl(std::wstring
     uint32_t best = 0;
     float bestScore = 0.0f;
     float minFrequency = 0.0f;
+    // The most the sentence can add to any candidate here (0 with no context rule).
+    const float maxBonus = MaxContextBonus(before, previous, modelKnowsPair);
     float bestConfidence = -1.0f;
     int bestEdits = 1;
 
@@ -592,11 +597,14 @@ std::optional<Autocorrector::Suggestion> Autocorrector::SuggestImpl(std::wstring
         float score = candidateConfidence +
             (oneSlip ? kSlipFrequencyWeight : kFrequencyWeight) * std::log10(static_cast<float>((std::max)(1, _dictionary.FrequencyAt(index)))) -
             kExtraEditCost * static_cast<float>(edits - 1);
+        // The sentence breaks ties only: the bonus is added after the bars, and the
+        // frequency bound below allows for its largest value.
+        score += ContextBonus(before, previous, candidate, inModel);
         if (!haveBest || score > bestScore)
         {
             haveBest = true;
             bestScore = score;
-            minFrequency = std::pow(10.0f, (score - 1.001f) / kSlipFrequencyWeight);
+            minFrequency = std::pow(10.0f, (score - 1.001f - maxBonus) / kSlipFrequencyWeight);
             best = index;
             bestConfidence = candidateConfidence;
             bestEdits = edits;

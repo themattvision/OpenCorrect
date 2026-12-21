@@ -188,7 +188,10 @@ public:
 
 private:
     std::optional<std::wstring> SuggestCapitalization(const std::wstring &word) const;
-    std::optional<Autocorrector::Suggestion> SuggestCorrection(const std::wstring &word, std::wstring_view previous = {}) const;
+    std::optional<Autocorrector::Suggestion> SuggestCorrection(const std::wstring &word, std::wstring_view previous = {},
+        std::wstring_view before = {}) const;
+    // Asks the context model whether a word follows before previous (memoised; see ContextBonus).
+    std::function<bool(std::wstring_view)> ModelHasAfter(std::wstring_view before, std::wstring_view previous) const;
     std::vector<Candidate> SuggestCompletions(const std::wstring &word) const;
     void PreferShorterCompletion(std::vector<Candidate> &completions) const;
     int FrequencyOf(const std::wstring &lowerWord) const;

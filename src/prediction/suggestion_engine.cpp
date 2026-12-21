@@ -1,6 +1,7 @@
 #include "casing.h"
 #include "writing.h"
 #include "suggestion_engine.h"
+#include "context_score.h"
 #include "utf8.h"
 
 #include <algorithm>
@@ -372,9 +373,17 @@ int SuggestionEngine::FrequencyOf(const std::wstring &lowerWord) const
     return frequency;
 }
 
-std::optional<Autocorrector::Suggestion> SuggestionEngine::SuggestCorrection(const std::wstring &word, std::wstring_view previous) const
+std::optional<Autocorrector::Suggestion> SuggestionEngine::SuggestCorrection(const std::wstring &word, std::wstring_view previous, std::wstring_view before) const
 {
-    auto correction = _autocorrector.Suggest(word, previous);
+    // One Lookup serves both the pruning bound (modelKnowsPair) and the model's bonus.
+    std::vector<std::wstring> modelWords;
+    if (!before.empty() && !previous.empty())
+        modelWords = _context.Lookup(_predictor.GetDictionary(), std::wstring(before), std::wstring(previous));
+    auto inModel = [&](std::wstring_view candidate)
+    {
+        return std::any_of(modelWords.begin(), modelWords.end(), [&](const std::wstring &w) { return w == candidate; });
+    };
+    auto correction = _autocorrector.Suggest(word, previous, before, inModel, !modelWords.empty());
     // Learned words are correction targets too ("Predictiveinptu" ->
     // "PredictiveInput") - but a word the list has is never "corrected" to
     // one, the same as Autocorrector never touches a valid word.
@@ -1102,15 +1111,36 @@ std::optional<std::wstring> SuggestionEngine::SuggestCapitalization(const std::w
     return capitalized;
 }
 
-// The word before the typed one, lowercase; empty when a sentence ends or the text starts.
-static std::wstring PreviousWordOf(std::wstring_view beforeWord)
+// The two words before the typed one, lowercase, as {before, previous}. Empty
+// when a sentence ends or the text starts; before is empty after a mark too.
+static std::pair<std::wstring, std::wstring> PreviousWordsOf(std::wstring_view beforeWord)
 {
     size_t end = beforeWord.size();
-    for (; end > 0 && beforeWord[end - 1] == L' '; --end) {}
-    size_t start = end;
-    for (; start > 0 && std::iswalpha(beforeWord[start - 1]); --start) {}
-    if (start == end) return {};
-    return ToLower(std::wstring(beforeWord.substr(start, end - start)));
+    auto wordBefore = [&]() -> std::wstring
+    {
+        for (; end > 0 && beforeWord[end - 1] == L' '; --end) {}
+        size_t start = end;
+        for (; start > 0 && std::iswalpha(beforeWord[start - 1]); --start) {}
+        std::wstring word = start == end ? std::wstring() : ToLower(std::wstring(beforeWord.substr(start, end - start)));
+        end = start;
+        return word;
+    };
+    std::wstring previous = wordBefore();
+    if (previous.empty()) return {};
+    std::wstring before = wordBefore();
+    return { before, previous };
+}
+
+std::function<bool(std::wstring_view)> SuggestionEngine::ModelHasAfter(std::wstring_view before, std::wstring_view previous) const
+{
+    if (before.empty() || previous.empty()) return {};
+    // Looked up once per call, and only when a candidate gets this far.
+    return [this, first = std::wstring(before), last = std::wstring(previous),
+        next = std::optional<std::vector<std::wstring>>{}](std::wstring_view candidate) mutable
+    {
+        if (!next) next = _context.Lookup(_predictor.GetDictionary(), first, last);
+        return std::any_of(next->begin(), next->end(), [&](const std::wstring &word) { return word == candidate; });
+    };
 }
 
 Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool atDocumentStart, bool mobile) const
@@ -1386,8 +1416,8 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
         capitalized = Capitalize(lowerWord);
     }
 
-    const std::wstring previousWord = PreviousWordOf(textBeforeCaret.substr(0, result.wordStart));
-    auto wordCorrection = (contraction || capitalized || isExtraWord) ? std::nullopt : SuggestCorrection(word, previousWord);
+    const auto [beforePrevious, previousWord] = PreviousWordsOf(textBeforeCaret.substr(0, result.wordStart));
+    auto wordCorrection = (contraction || capitalized || isExtraWord) ? std::nullopt : SuggestCorrection(word, previousWord, beforePrevious);
     // isDictionaryEntry guards this the same way Autocorrector::Suggest
     // already refuses to "correct" a word against its OWN dictionary -
     // but _nameCorrector only ever looks at the names dictionary, so a
@@ -1639,9 +1669,12 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
         };
         const std::wstring &completion = completions[0].text;
         float missing = static_cast<float>(completion.size() - word.size());
+        // The same sentence bonus on both sides: "un progetto nuvo" is "nuovo", not "nuvole".
+        const auto modelHas = ModelHasAfter(beforePrevious, previousWord);
         float completionScore = 1.0f - kUntypedLetterCost * missing / static_cast<float>(completion.size()) +
-            frequencyTerm(completion);
-        float correctionScore = wordCorrection->confidence + frequencyTerm(wordCorrection->text);
+            frequencyTerm(completion) + ContextBonus(beforePrevious, previousWord, ToLower(completion), modelHas);
+        float correctionScore = wordCorrection->confidence + frequencyTerm(wordCorrection->text) +
+            ContextBonus(beforePrevious, previousWord, corrected, modelHas);
         // One letter wrong or one letter missing? A correction with the
         // typed word's letter count that fixes one likely slip - a
         // neighbouring key, two letters swapped - wins over a completion

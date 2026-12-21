@@ -3,6 +3,7 @@
 // Uso: typo_regression <cartella dizionari>
 #include "../macos/Session.h"
 #include <iostream>
+#include <string>
 #include <vector>
 
 using namespace MacTyping;
@@ -136,6 +137,34 @@ static int UndoCheck(const SuggestionEngine &engine) {
     return failed;
 }
 
+// Frase intera digitata parola per parola: la parola all'indice (dalla prima, da zero)
+// deve essere quella del senso della frase, non solo la piu vicina alla battitura.
+struct Sentence { const wchar_t *typed; size_t index; const wchar_t *expected; };
+
+static const Sentence contextual[] = {
+    {L"broder devo dire che laltro giorno hai spaccarto", 7, L"spaccato"},
+    {L"hai mangiat", 1, L"mangiato"},
+    {L"ho scrito", 1, L"scritto"},
+    {L"devo scrivre", 1, L"scrivere"},
+    {L"sto scrivedo", 1, L"scrivendo"},
+    {L"un progetto nuvo", 2, L"nuovo"},
+    {L"la casa nuva", 2, L"nuova"},
+    {L"i miei amcii", 2, L"amici"},
+    // Limite noto: "fratelo" (doppia dimenticata) non arriva alla correzione, IsItalianForm lo legge come "frate"+"lo".
+    {L"ho gia finito", 1, L"già"},
+};
+
+// The word at index n of a space-separated text, or empty.
+static std::wstring NthWord(const std::wstring &text, size_t n) {
+    size_t pos = 0;
+    for (size_t k = 0;; ++k) {
+        size_t next = text.find(L' ', pos);
+        if (k == n) return text.substr(pos, next == std::wstring::npos ? std::wstring::npos : next - pos);
+        if (next == std::wstring::npos) return {};
+        pos = next + 1;
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc != 2) return 1;
     SuggestionEngine engine;
@@ -157,6 +186,15 @@ int main(int argc, char **argv) {
         if (result != word) {
             ++failed;
             std::cerr << "MODIFICATA " << WideToUtf8(word) << " -> " << WideToUtf8(result) << '\n';
+        }
+    }
+    for (const auto &s : contextual) {
+        auto result = Trim(Type(engine, Split(std::wstring(s.typed))));
+        auto word = NthWord(result, s.index);
+        if (word != s.expected) {
+            ++failed;
+            std::cerr << "CONTESTO " << WideToUtf8(s.typed) << " -> " << WideToUtf8(result)
+                      << " (parola " << s.index << ": atteso " << WideToUtf8(s.expected) << ")\n";
         }
     }
     failed += UndoCheck(engine);

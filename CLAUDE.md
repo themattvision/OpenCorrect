@@ -9,3 +9,7 @@ Se i test passano ma non si vede alcun suggerimento, verificare la tastiera atti
 Annullare con Esc una correzione automatica basta a fermarla: la stessa parola riscritta non viene più corretta né suggerita, e il ricordo resta nel profilo locale cifrato.
 
 Personal è acceso di default in questo fork, come il resto del profilo: la memoria resta sul Mac e cifrata.
+
+Punteggio di contesto: src/prediction/context_score.cpp somma un bonus (da meno 0,1 a più 0,4) al punteggio dei candidati in Autocorrector::Suggest e nel confronto tra correzione e completamento di SuggestionEngine::Suggest, usando le due parole precedenti: dopo un ausiliare vince il participio ("hai spaccarto" diventa "spaccato"), dopo "devo", "di", "a" l'infinito, dopo "sto" il gerundio, articolo e nome concordano ("un progetto nuvo" diventa "nuovo"). MaxContextBonus allenta il pruning solo se il contesto è applicabile. Tempo misurato circa 0,34 ms per tasto.
+
+Limite noto: le doppie dimenticate non sono ancora corrette in modo affidabile ("fratelo", "caminare"). Per "fratelo" IsItalianForm lo legge come "frate" più il pronome "lo" e salta la correzione.

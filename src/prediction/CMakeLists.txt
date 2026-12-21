@@ -18,6 +18,8 @@ add_library(PredictiveInputPrediction STATIC
     word_counts.cpp
     italian_context.h
     italian_context.cpp
+    context_score.h
+    context_score.cpp
     language_detector.h
     language_detector.cpp
     autocorrect.h
