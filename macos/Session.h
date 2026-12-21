@@ -24,7 +24,7 @@ namespace MacTyping
         bool next = false;
         std::wstring markWord;
         Edit undo;
-        // Backspace right after a correction (not a completion) restores the typed word, like Esc.
+        // Backspace right after any automatic change on Space (correction or completion) restores the typed word, like Esc.
         Edit backUndo;
     public:
         std::array<std::wstring,3> labels{};
@@ -72,13 +72,7 @@ namespace MacTyping
             auto replacement = edit.insert.substr(0, edit.insert.size()-1);
             undo = {edit.insert.size(), edit.original,
                     TypingMemory::Key(TypingMemory::Kind::Undo, edit.original, replacement), {}, true};
-            auto lower = [](std::wstring text) {
-                std::transform(text.begin(), text.end(), text.begin(), Casing::Lower);
-                return text;
-            };
-            bool completion = replacement.size() > edit.original.size() &&
-                              lower(replacement).starts_with(lower(edit.original));
-            backUndo = completion ? Edit{} : undo;
+            backUndo = undo;
         }
 
         Edit key(wchar_t c) const {

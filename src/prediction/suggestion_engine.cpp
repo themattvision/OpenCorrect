@@ -1833,6 +1833,21 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
             result.whyFrequency = FrequencyOf(ToLower(completions[0].text));
             result.whyNeeded = CompletionMinFrequency(lowerWord.size());
         }
+        // Space applies a completion only for a word long enough to be sure of it: from 4 letters
+        // at most 3 more, from 5 letters at most as many as typed. Otherwise it stays a click
+        // ("omi" -> "omicidio" stays passive). Covers the mobileOnly case too.
+        if (middleIsActive && ToLower(middle).starts_with(lowerWord) && ToLower(middle).size() > lowerWord.size())
+        {
+            size_t typedLength = lowerWord.size();
+            size_t addedLength = ToLower(middle).size() - typedLength;
+            bool allowed = typedLength >= 4 && (typedLength == 4 ? addedLength <= 3 : addedLength <= typedLength);
+            if (!allowed)
+            {
+                middleIsActive = false;
+                result.mobileOnly = false;
+                why = L"short word";
+            }
+        }
     }
     // "INtune" (shiftSlip): nothing else on offer, so only the capital is
     // fixed, as for "HAus" - not "Intime".

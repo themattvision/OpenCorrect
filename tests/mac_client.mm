@@ -112,7 +112,13 @@ int main(int argc, char **argv) {
         k.selection = NSMakeRange(k.text.length, 0);
         OCEditor *completion = [OCEditor new];
         for (auto c : std::wstring(L"anch ")) assert([completion type:c client:k]);
-        assert([k.text isEqual:@"👋 voglio anche "] && ![completion type:127 client:k]);
+        // Backspace right after a completion restores the typed word, and that reversal is remembered.
+        assert([k.text isEqual:@"👋 voglio anche "] && [completion type:127 client:k] && [k.text isEqual:@"👋 voglio anch"]);
+        k.text = @"👋 voglio ";
+        k.selection = NSMakeRange(k.text.length, 0);
+        OCEditor *again = [OCEditor new];
+        for (auto c : std::wstring(L"anch ")) assert([again type:c client:k]);
+        assert([k.text isEqual:@"👋 voglio anch "]); // not completed again
         Probe *n = [Probe new];
         n.text = @"Buona";
         n.selection = NSMakeRange(5,0);

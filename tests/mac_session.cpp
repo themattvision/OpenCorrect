@@ -155,7 +155,15 @@ int main(int argc, char **argv)
     auto done = s.key(L' ');
     show(L"voglio anche ");
     s.applied(done);
-    check(s.key(127).remove == 0 && s.key(127).insert.empty(), "backspace after completion is plain");
+    auto completionUndo = s.key(127);
+    check(completionUndo.remove == done.insert.size() && completionUndo.insert == L"anch" && completionUndo.reverted &&
+          completionUndo.learn, "backspace restores completed word");
+    memory.Add(completionUndo.learn);
+    show(L"voglio anch");
+    check(!s.active && s.key(L' ').insert == L" ", "reverted completion is not applied again");
+    // A short word stays as typed on Space: "omi" is not completed to "omicidio".
+    show(L"ciao omi");
+    check(!s.active && s.key(L' ').remove == 0 && s.key(L' ').insert == L" ", "short word is not completed by space");
     show(L"ciao");
     check(s.key(127).remove == 0 && s.key(127).insert.empty(), "backspace without correction is plain");
     s = {};

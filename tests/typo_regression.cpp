@@ -143,6 +143,33 @@ static int UndoCheck(const SuggestionEngine &engine) {
     return failed;
 }
 
+// Spazio non completa una parola corta (omi non diventa omicidio), ma completa le parole
+// sensate (anch, buongior). Ogni frase è digitata parola per parola.
+static int ShortWordCheck(const SuggestionEngine &engine) {
+    struct Phrase { const wchar_t *typed, *expected; };
+    static const Phrase phrases[] = {
+        // Typed at the start of the text, so the first word gets its sentence capital.
+        {L"ciao omi come stai", L"Ciao omi come stai"},
+        {L"ciao dom", L"Ciao dom"},
+        {L"il sol splende", L"Il sol splende"},
+        {L"un mar profondo", L"Un mar profondo"},
+        {L"la cas", L"La cas"},
+        {L"voglio anch", L"Voglio anche"},
+        {L"ciao anch", L"Ciao anche"},
+        {L"buongior", L"Buongiorno"},
+    };
+    int failed = 0;
+    for (const auto &p : phrases) {
+        auto result = Trim(Type(engine, Split(p.typed)));
+        if (result != p.expected) {
+            ++failed;
+            std::cerr << "PAROLA CORTA " << WideToUtf8(p.typed) << " -> " << WideToUtf8(result)
+                      << " (atteso " << WideToUtf8(p.expected) << ")\n";
+        }
+    }
+    return failed;
+}
+
 // Frase intera digitata parola per parola: la parola all'indice (dalla prima, da zero)
 // deve essere quella del senso della frase, non solo la piu vicina alla battitura.
 struct Sentence { const wchar_t *typed; size_t index; const wchar_t *expected; };
@@ -211,6 +238,7 @@ int main(int argc, char **argv) {
         }
     }
     failed += UndoCheck(engine);
+    failed += ShortWordCheck(engine);
     std::cout << "typo_regression: " << std::size(corrections) << " correzioni, "
               << std::size(untouched) << " parole giuste, " << failed << " errori\n";
     return failed == 0 ? 0 : 1;

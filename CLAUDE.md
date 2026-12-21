@@ -8,7 +8,9 @@ Se i test passano ma non si vede alcun suggerimento, verificare la tastiera atti
 
 Annullare con Esc una correzione automatica basta a fermarla: la stessa parola riscritta non viene più corretta né suggerita, e il ricordo resta nel profilo locale cifrato.
 
-Backspace subito dopo una correzione automatica riporta la parola digitata, senza lo spazio, come Esc: la regola sta in Session.h (backUndo) e nel tasto 127 di OpenCorrect.mm. I completamenti restano esclusi, quindi lì Backspace è normale, e l'annullamento con Backspace conta come Esc per la memoria personale.
+Backspace subito dopo una modifica automatica con Spazio, correzione o completamento, riporta la parola digitata senza lo spazio, come Esc. La regola sta in Session.h (backUndo) e nel tasto 127 di OpenCorrect.mm, e conta come annullamento per la memoria personale (Profile::Protect, soglia 1), quindi la stessa parola non viene più corretta né completata.
+Completamenti con Spazio: la guardia sta in SuggestionEngine::Suggest, nel ramo dei completamenti dopo mobileOnly. Un completamento puro si applica con Spazio solo se la parola digitata ha almeno 4 lettere, da 4 lettere aggiunge al massimo 3 lettere e da 5 in su al massimo quante ne ha digitate. Altrimenti resta un suggerimento cliccabile (why short word). Le correzioni non sono toccate.
+Il sintomo che ha motivato la regola: "omi" più Spazio diventava "omicidio", e il Backspace dopo quella correzione non tornava a "omi". Test: ShortWordCheck in tests/typo_regression.cpp e il blocco Backspace in tests/mac_session.cpp.
 
 Personal è acceso di default in questo fork, come il resto del profilo: la memoria resta sul Mac e cifrata.
 
